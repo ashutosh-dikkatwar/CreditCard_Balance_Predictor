@@ -3,72 +3,124 @@ import pickle
 import logging
 
 import numpy as np
-from flask import Flask, request, render_template_string
 
-# Set backend before loading Keras
-os.environ.setdefault("KERAS_BACKEND", "tensorflow")
+from flask import Flask, request, render_template_string, jsonify
+
+# --------------------------------------------------
+# APP CONFIGURATION
+# --------------------------------------------------
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY", "ann-reg-secret-key")
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# --------------------------------------------------
-# MODEL CONFIGURATION
-# --------------------------------------------------
-
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MODEL_PATH = os.path.join(BASE_DIR, "ANN_Reg.pkl")
 
-# Replace these labels with your actual 9 dataset columns.
-FEATURES = [
-    "Feature 1",
-    "Feature 2",
-    "Feature 3",
-    "Feature 4",
-    "Feature 5",
-    "Feature 6",
-    "Feature 7",
-    "Feature 8",
-    "Feature 9"
-]
 
 # --------------------------------------------------
-# LOAD ANN MODEL
+# MODEL FEATURES
+# Exact order from your ANN Practice notebook
+# --------------------------------------------------
+
+FEATURES = [
+    "Income",
+    "Limit",
+    "Rating",
+    "Cards",
+    "Age",
+    "Gender",
+    "Student",
+    "Married",
+    "Ethnicity"
+]
+
+CATEGORICAL_OPTIONS = {
+    "Gender": {
+        "Female": 0,
+        "Male": 1
+    },
+    "Student": {
+        "No": 0,
+        "Yes": 1
+    },
+    "Married": {
+        "No": 0,
+        "Yes": 1
+    },
+    "Ethnicity": {
+        "African American": 0,
+        "Asian": 1,
+        "Caucasian": 2
+    }
+}
+
+NUMERIC_FEATURES = [
+    "Income",
+    "Limit",
+    "Rating",
+    "Cards",
+    "Age"
+]
+
+
+# --------------------------------------------------
+# LOAD TRAINED ANN MODEL
 # --------------------------------------------------
 
 model = None
 
 try:
     with open(MODEL_PATH, "rb") as file:
-        # Only load pickle files from a trusted source.
+        # Only load pickle files from trusted sources.
         model = pickle.load(file)
 
-    logger.info("ANN model loaded successfully.")
+    logger.info("ANN_Reg model loaded successfully.")
 
-except Exception as error:
-    logger.exception("Model loading failed: %s", error)
+except Exception:
+    logger.exception("Unable to load ANN_Reg.pkl")
 
 
 # --------------------------------------------------
-# HTML + CSS + JAVASCRIPT
+# SAMPLE INPUT FROM YOUR NOTEBOOK
+# --------------------------------------------------
+
+SAMPLE_DATA = {
+    "Income": "14.891",
+    "Limit": "3606",
+    "Rating": "283",
+    "Cards": "2",
+    "Age": "34",
+    "Gender": "Male",
+    "Student": "No",
+    "Married": "Yes",
+    "Ethnicity": "Caucasian"
+}
+
+
+# --------------------------------------------------
+# HTML TEMPLATE
 # --------------------------------------------------
 
 HTML = r"""
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
+
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-<title>NeuralCast | ANN Predictor</title>
+<title>NeuralCast | Credit Balance Predictor</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
 <style>
+
 :root {
     --bg: #f5f3ef;
     --surface: #fffefa;
@@ -82,7 +134,7 @@ HTML = r"""
     --coral: #d58b78;
     --green: #648d7b;
     --danger: #c76c69;
-    --shadow: 0 12px 40px rgba(47, 43, 58, 0.055);
+    --shadow: 0 12px 40px rgba(47,43,58,.055);
 }
 
 [data-theme="dark"] {
@@ -115,7 +167,7 @@ body {
     transition: background .25s, color .25s;
 }
 
-button, input {
+button, input, select {
     font: inherit;
 }
 
@@ -131,7 +183,7 @@ button {
 /* HEADER */
 
 header {
-    padding: 22px 0;
+    padding: 21px 0;
     border-bottom: 1px solid var(--border);
 }
 
@@ -143,18 +195,18 @@ header {
 
 .brand {
     display: flex;
-    gap: 12px;
     align-items: center;
+    gap: 12px;
 }
 
 .logo {
-    height: 42px;
-    width: 42px;
+    width: 43px;
+    height: 43px;
     display: grid;
     place-items: center;
-    border-radius: 14px;
     background: var(--accent-soft);
     color: var(--accent);
+    border-radius: 14px;
     font-size: 21px;
     font-weight: 800;
 }
@@ -176,7 +228,7 @@ header {
     color: var(--text);
     border-radius: 12px;
     padding: 10px 15px;
-    font-size: 13px;
+    font-size: 12px;
 }
 
 /* HERO */
@@ -191,10 +243,10 @@ header {
     color: var(--accent);
     border-radius: 30px;
     padding: 7px 13px;
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 800;
     letter-spacing: 1px;
-    margin-bottom: 16px;
+    margin-bottom: 17px;
 }
 
 .hero h1 {
@@ -202,7 +254,7 @@ header {
     font-size: clamp(30px, 5vw, 43px);
     line-height: 1.2;
     letter-spacing: -1.6px;
-    margin-bottom: 12px;
+    margin-bottom: 13px;
 }
 
 .hero h1 span {
@@ -212,11 +264,9 @@ header {
 .hero p {
     color: var(--muted);
     font-size: 14px;
-    max-width: 590px;
+    max-width: 610px;
     line-height: 1.8;
 }
-
-/* MODEL STATUS */
 
 .status-row {
     display: flex;
@@ -228,18 +278,17 @@ header {
 }
 
 .status-dot {
-    height: 8px;
     width: 8px;
+    height: 8px;
     border-radius: 50%;
     background: var(--green);
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--green) 15%, transparent);
 }
 
-/* LAYOUT */
+/* MAIN LAYOUT */
 
 .layout {
     display: grid;
-    grid-template-columns: 1.4fr .85fr;
+    grid-template-columns: 1.35fr .85fr;
     gap: 22px;
     align-items: start;
     padding-bottom: 50px;
@@ -257,8 +306,8 @@ header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 23px;
+    gap: 12px;
+    margin-bottom: 24px;
 }
 
 .card-header h3 {
@@ -277,8 +326,9 @@ header {
     background: var(--accent-soft);
     padding: 7px 10px;
     border-radius: 9px;
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 800;
+    white-space: nowrap;
 }
 
 /* INPUTS */
@@ -289,6 +339,16 @@ header {
     gap: 19px;
 }
 
+.section-label {
+    grid-column: 1 / -1;
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--accent);
+    letter-spacing: .7px;
+    padding-bottom: 3px;
+    border-bottom: 1px solid var(--border);
+}
+
 .field label {
     display: block;
     font-size: 12px;
@@ -296,7 +356,8 @@ header {
     margin-bottom: 8px;
 }
 
-.field input {
+.field input,
+.field select {
     width: 100%;
     background: var(--bg);
     color: var(--text);
@@ -304,17 +365,19 @@ header {
     border-radius: 11px;
     padding: 13px 12px;
     outline: none;
-    font-size: 14px;
-    transition: border .2s, box-shadow .2s;
+    font-size: 13px;
+    transition: .2s;
 }
 
-.field input:focus {
+.field input:focus,
+.field select:focus {
     border-color: var(--accent);
     box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
-.field input::placeholder {
-    color: var(--muted);
+.field select option {
+    background: var(--surface);
+    color: var(--text);
 }
 
 .helper {
@@ -323,22 +386,24 @@ header {
     margin-top: 6px;
 }
 
+/* BUTTONS */
+
 .actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 11px;
+    gap: 10px;
     margin-top: 27px;
 }
 
 .primary-btn {
+    flex: 1;
     background: var(--accent);
     color: white;
     border: none;
     border-radius: 11px;
-    padding: 13px 22px;
+    padding: 14px 18px;
     font-size: 13px;
     font-weight: 800;
-    flex: 1;
     transition: .2s;
 }
 
@@ -350,7 +415,6 @@ header {
 .primary-btn:disabled {
     opacity: .6;
     cursor: wait;
-    transform: none;
 }
 
 .secondary-btn {
@@ -358,7 +422,7 @@ header {
     color: var(--text);
     border: 1px solid var(--border);
     border-radius: 11px;
-    padding: 13px 17px;
+    padding: 13px 15px;
     font-size: 12px;
     font-weight: 700;
 }
@@ -366,36 +430,35 @@ header {
 /* RESULT */
 
 .result-card {
-    position: relative;
-    overflow: hidden;
     background: var(--accent-soft);
     border: 1px solid var(--border);
     border-radius: 17px;
     padding: 22px;
 }
 
+.result-icon {
+    width: 43px;
+    height: 43px;
+    display: grid;
+    place-items: center;
+    background: var(--surface);
+    border-radius: 13px;
+    margin-bottom: 18px;
+    font-size: 21px;
+    color: var(--accent);
+}
+
 .result-label {
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 800;
     color: var(--muted);
     letter-spacing: 1px;
     text-transform: uppercase;
 }
 
-.result-icon {
-    width: 42px;
-    height: 42px;
-    display: grid;
-    place-items: center;
-    background: var(--surface);
-    border-radius: 13px;
-    margin-bottom: 19px;
-    font-size: 20px;
-}
-
 .result-value {
     font-family: Manrope, sans-serif;
-    font-size: clamp(27px, 4vw, 36px);
+    font-size: clamp(29px, 4vw, 38px);
     font-weight: 800;
     margin: 10px 0;
     overflow-wrap: anywhere;
@@ -421,10 +484,10 @@ header {
     border-radius: 10px;
     padding: 12px;
     font-size: 12px;
-    margin-top: 15px;
+    margin-top: 16px;
 }
 
-/* SIDE DETAILS */
+/* MODEL INFO */
 
 .side-section {
     margin-top: 22px;
@@ -432,7 +495,7 @@ header {
 
 .side-section h4 {
     font-size: 13px;
-    margin-bottom: 13px;
+    margin-bottom: 12px;
 }
 
 .info-item {
@@ -455,15 +518,11 @@ header {
 
 /* HISTORY */
 
-.history-list {
-    margin-top: 12px;
-}
-
 .history-item {
     display: flex;
     justify-content: space-between;
-    gap: 10px;
     align-items: center;
+    gap: 10px;
     padding: 12px 0;
     border-bottom: 1px solid var(--border);
     font-size: 12px;
@@ -480,8 +539,8 @@ header {
 }
 
 .clear-history {
-    border: 0;
     background: none;
+    border: 0;
     color: var(--accent);
     font-size: 11px;
     font-weight: 700;
@@ -495,6 +554,7 @@ footer {
     border-top: 1px solid var(--border);
     color: var(--muted);
     font-size: 11px;
+    line-height: 1.8;
 }
 
 @media(max-width: 760px) {
@@ -523,11 +583,8 @@ footer {
     .actions {
         flex-direction: column;
     }
-
-    .primary-btn {
-        flex: auto;
-    }
 }
+
 </style>
 </head>
 
@@ -535,156 +592,278 @@ footer {
 
 <header>
     <div class="container nav">
+
         <div class="brand">
             <div class="logo">N</div>
+
             <div>
                 <h2>NeuralCast</h2>
-                <small>Intelligent prediction studio</small>
+                <small>Credit intelligence studio</small>
             </div>
         </div>
 
         <button class="theme-btn" id="themeToggle">
             ◐ Dark mode
         </button>
+
     </div>
 </header>
+
 
 <main class="container">
 
     <section class="hero">
-        <div class="eyebrow">ARTIFICIAL NEURAL NETWORK</div>
 
-        <h1>Turn your data into<br>
-            <span>meaningful predictions.</span>
+        <div class="eyebrow">
+            ARTIFICIAL NEURAL NETWORK · REGRESSION
+        </div>
+
+        <h1>
+            Understand your credit<br>
+            <span>balance prediction.</span>
         </h1>
 
         <p>
-            Enter your model inputs and let the trained neural network
-            generate an intelligent numerical prediction.
-            Simple inputs, meaningful insights.
+            Enter your credit profile information and let the
+            trained Artificial Neural Network estimate your
+            credit card balance.
         </p>
 
         <div class="status-row">
             <span class="status-dot"></span>
             ANN Regression Model
             <span>•</span>
-            9 Input Parameters
+            9 Input Features
+            <span>•</span>
+            TensorFlow
         </div>
+
     </section>
+
 
     <div class="layout">
 
-        <!-- INPUT CARD -->
+        <!-- INPUT SECTION -->
 
         <section class="card">
+
             <div class="card-header">
+
                 <div>
-                    <h3>Prediction inputs</h3>
-                    <p>Enter all nine numerical parameters.</p>
+                    <h3>Credit profile inputs</h3>
+                    <p>Provide your information below.</p>
                 </div>
 
                 <span class="counter">09 FEATURES</span>
+
             </div>
+
 
             <form method="POST" id="predictionForm">
 
                 <div class="input-grid">
 
-                    {% for feature in features %}
+                    <div class="section-label">
+                        FINANCIAL INFORMATION
+                    </div>
+
+                    {% for feature in numeric_features %}
+
                     <div class="field">
-                        <label for="feature{{ loop.index }}">
-                            {{ loop.index }}. {{ feature }}
+
+                        <label for="{{ feature }}">
+                            {{ feature }}
                         </label>
 
                         <input
                             type="number"
                             step="any"
-                            name="feature{{ loop.index }}"
-                            id="feature{{ loop.index }}"
+                            min="0"
+                            name="{{ feature }}"
+                            id="{{ feature }}"
                             placeholder="Enter {{ feature }}"
-                            value="{{ values[loop.index0] }}"
+                            value="{{ values.get(feature, '') }}"
                             required
                         >
 
-                        <div class="helper">Numerical value required</div>
+                        <div class="helper">
+                            Enter a valid numerical value
+                        </div>
+
                     </div>
+
+                    {% endfor %}
+
+
+                    <div class="section-label">
+                        PERSONAL INFORMATION
+                    </div>
+
+
+                    {% for feature, options in categorical_options.items() %}
+
+                    <div class="field">
+
+                        <label for="{{ feature }}">
+                            {{ feature }}
+                        </label>
+
+                        <select
+                            name="{{ feature }}"
+                            id="{{ feature }}"
+                            required
+                        >
+
+                            <option value="" disabled
+                                {% if not values.get(feature) %}selected{% endif %}>
+                                Select {{ feature }}
+                            </option>
+
+                            {% for option in options.keys() %}
+
+                            <option
+                                value="{{ option }}"
+                                {% if values.get(feature) == option %}selected{% endif %}
+                            >
+                                {{ option }}
+                            </option>
+
+                            {% endfor %}
+
+                        </select>
+
+                        <div class="helper">
+                            Select your {{ feature|lower }}
+                        </div>
+
+                    </div>
+
                     {% endfor %}
 
                 </div>
 
+
                 <div class="actions">
-                    <button class="primary-btn" type="submit" id="predictBtn">
-                        <span id="btnText">Generate prediction →</span>
+
+                    <button
+                        type="submit"
+                        class="primary-btn"
+                        id="predictBtn"
+                    >
+                        <span id="btnText">
+                            Generate prediction →
+                        </span>
                     </button>
 
-                    <button class="secondary-btn" type="button" id="resetBtn">
-                        Reset inputs
+                    <button
+                        type="button"
+                        class="secondary-btn"
+                        id="sampleBtn"
+                    >
+                        Use sample
                     </button>
+
+                    <button
+                        type="button"
+                        class="secondary-btn"
+                        id="resetBtn"
+                    >
+                        Reset
+                    </button>
+
                 </div>
 
             </form>
 
+
             {% if error %}
-            <div class="error-box">{{ error }}</div>
+
+            <div class="error-box">
+                {{ error }}
+            </div>
+
             {% endif %}
+
         </section>
 
-        <!-- RESULT CARD -->
+
+        <!-- RESULT SECTION -->
 
         <aside>
 
             <section class="card">
+
                 <div class="card-header">
+
                     <div>
                         <h3>Prediction insight</h3>
-                        <p>Your model's latest output.</p>
+                        <p>Your ANN model output.</p>
                     </div>
+
                 </div>
+
 
                 <div class="result-card">
 
                     <div class="result-icon">✦</div>
 
-                    <div class="result-label">Predicted value</div>
+                    <div class="result-label">
+                        Estimated credit balance
+                    </div>
+
 
                     {% if prediction is not none %}
 
                     <div class="result-value">
-                        {{ "%.4f"|format(prediction) }}
+                        {{ "%.2f"|format(prediction) }}
                     </div>
 
                     <p class="result-description">
-                        Based on the values you entered, your
-                        neural network estimates an output of
-                        <strong>{{ "%.4f"|format(prediction) }}</strong>.
-                        This is the model's predicted numerical result.
+
+                        Based on the credit profile you entered,
+                        your trained ANN model estimates a
+                        credit card balance of
+
+                        <strong>
+                            {{ "%.2f"|format(prediction) }}
+                        </strong>.
+
+                        This is a model-generated estimate,
+                        not an actual account balance.
+
                     </p>
 
                     {% else %}
 
                     <div class="empty-result">
-                        Your prediction will appear here after you
-                        submit all nine input parameters.
+
+                        Your predicted credit balance will
+                        appear here.
 
                         <br><br>
-                        Ready when you are.
+
+                        Complete all nine input fields
+                        and click Generate Prediction.
+
                     </div>
 
                     {% endif %}
 
                 </div>
 
+
                 <div class="side-section">
+
                     <h4>Model information</h4>
 
                     <div class="info-item">
-                        <span>Model type</span>
-                        <span>ANN Regression</span>
+                        <span>Model architecture</span>
+                        <span>ANN</span>
                     </div>
 
                     <div class="info-item">
-                        <span>Input features</span>
-                        <span>9</span>
+                        <span>Hidden layers</span>
+                        <span>10 + 12 neurons</span>
                     </div>
 
                     <div class="info-item">
@@ -693,31 +872,50 @@ footer {
                     </div>
 
                     <div class="info-item">
-                        <span>Output activation</span>
-                        <span>Linear</span>
+                        <span>Activation</span>
+                        <span>ReLU / Linear</span>
                     </div>
+
+                    <div class="info-item">
+                        <span>Target variable</span>
+                        <span>Balance</span>
+                    </div>
+
                 </div>
+
             </section>
+
 
             <!-- HISTORY -->
 
             <section class="card side-section">
+
                 <div class="card-header">
+
                     <div>
                         <h3>Recent predictions</h3>
-                        <p>History from this browser session.</p>
+                        <p>Saved in your current browser.</p>
                     </div>
 
-                    <button class="clear-history" id="clearHistory">
+                    <button
+                        class="clear-history"
+                        id="clearHistory"
+                        type="button"
+                    >
                         Clear
                     </button>
+
                 </div>
 
                 <div class="history-list" id="historyList">
+
                     <p class="history-empty">
-                        Your prediction history will appear here.
+                        Your prediction history will
+                        appear here.
                     </p>
+
                 </div>
+
             </section>
 
         </aside>
@@ -726,113 +924,254 @@ footer {
 
 </main>
 
+
 <footer>
+
     NeuralCast · Powered by Artificial Neural Networks
-    <br><br>
-    Predictions are estimates generated by a trained ML model.
+
+    <br>
+
+    Predictions are estimates generated by your trained ANN model.
+
 </footer>
+
 
 <script>
 
-// ---------------- THEME ----------------
+// --------------------------------------------------
+// THEME MANAGEMENT
+// --------------------------------------------------
 
 const themeToggle = document.getElementById("themeToggle");
 
-const savedTheme = localStorage.getItem("neuralcast-theme")
-    || "light";
+const savedTheme =
+    localStorage.getItem("neuralcast-theme") || "light";
 
-document.documentElement.setAttribute("data-theme", savedTheme);
+document.documentElement.setAttribute(
+    "data-theme",
+    savedTheme
+);
 
 function updateThemeButton() {
-    const theme = document.documentElement.getAttribute("data-theme");
+
+    const theme =
+        document.documentElement.getAttribute("data-theme");
 
     themeToggle.textContent =
-        theme === "dark" ? "☀ Light mode" : "◐ Dark mode";
+        theme === "dark"
+        ? "☀ Light mode"
+        : "◐ Dark mode";
 }
 
 updateThemeButton();
+
 
 themeToggle.addEventListener("click", () => {
 
     const current =
         document.documentElement.getAttribute("data-theme");
 
-    const next = current === "dark" ? "light" : "dark";
+    const next =
+        current === "dark" ? "light" : "dark";
 
-    document.documentElement.setAttribute("data-theme", next);
+    document.documentElement.setAttribute(
+        "data-theme",
+        next
+    );
 
     localStorage.setItem("neuralcast-theme", next);
 
     updateThemeButton();
-});
-
-
-// ---------------- RESET INPUTS ----------------
-
-document.getElementById("resetBtn").addEventListener("click", () => {
-
-    document.querySelectorAll(".field input").forEach(input => {
-        input.value = "";
-    });
 
 });
 
 
-// ---------------- LOADING STATE ----------------
+// --------------------------------------------------
+// SAMPLE DATA
+// --------------------------------------------------
 
-const form = document.getElementById("predictionForm");
+const sampleData = {{ sample_data|tojson }};
 
-form.addEventListener("submit", () => {
+document.getElementById("sampleBtn").addEventListener(
+    "click",
+    () => {
 
-    const button = document.getElementById("predictBtn");
-    const buttonText = document.getElementById("btnText");
+        Object.entries(sampleData).forEach(([key, value]) => {
 
-    if (!form.reportValidity()) {
-        return;
+            const input = document.getElementById(key);
+
+            if (input) {
+                input.value = value;
+            }
+
+        });
+
     }
-
-    button.disabled = true;
-    buttonText.textContent = "Analyzing your data...";
-
-});
+);
 
 
-// ---------------- PREDICTION HISTORY ----------------
+// --------------------------------------------------
+// RESET INPUTS
+// --------------------------------------------------
 
-const historyList = document.getElementById("historyList");
+document.getElementById("resetBtn").addEventListener(
+    "click",
+    () => {
 
-let history = [];
+        document.getElementById(
+            "predictionForm"
+        ).reset();
 
-{% if prediction is not none %}
-history.unshift({
-    value: {{ prediction|tojson }},
-    time: new Date().toLocaleTimeString()
-});
-{% endif %}
-
-function renderHistory() {
-
-    if (!history.length) {
-        historyList.innerHTML =
-            '<p class="history-empty">No predictions in this session yet.</p>';
-        return;
     }
+);
 
-    historyList.innerHTML = history.slice(0, 5).map(item => `
-        <div class="history-item">
-            <span>${item.time}</span>
-            <strong>${Number(item.value).toFixed(4)}</strong>
-        </div>
-    `).join("");
+
+// --------------------------------------------------
+// FORM LOADING
+// --------------------------------------------------
+
+document.getElementById("predictionForm").addEventListener(
+    "submit",
+    (event) => {
+
+        const form = event.currentTarget;
+
+        if (!form.reportValidity()) {
+            event.preventDefault();
+            return;
+        }
+
+        const button =
+            document.getElementById("predictBtn");
+
+        const buttonText =
+            document.getElementById("btnText");
+
+        button.disabled = true;
+
+        buttonText.textContent =
+            "Analyzing credit profile...";
+
+    }
+);
+
+
+// --------------------------------------------------
+// PREDICTION HISTORY
+// --------------------------------------------------
+
+const historyList =
+    document.getElementById("historyList");
+
+const HISTORY_KEY = "neuralcast-credit-history";
+
+function getHistory() {
+
+    try {
+
+        return JSON.parse(
+            localStorage.getItem(HISTORY_KEY) || "[]"
+        );
+
+    } catch {
+
+        return [];
+
+    }
 
 }
 
-renderHistory();
 
-document.getElementById("clearHistory").addEventListener("click", () => {
-    history = [];
-    renderHistory();
-});
+function renderHistory() {
+
+    const history = getHistory();
+
+    historyList.replaceChildren();
+
+    if (!history.length) {
+
+        const empty = document.createElement("p");
+
+        empty.className = "history-empty";
+
+        empty.textContent =
+            "No predictions saved yet.";
+
+        historyList.appendChild(empty);
+
+        return;
+    }
+
+    history.slice(0, 5).forEach(item => {
+
+        const row = document.createElement("div");
+
+        row.className = "history-item";
+
+        const time = document.createElement("span");
+
+        time.textContent = item.time;
+
+        const value = document.createElement("strong");
+
+        value.textContent =
+            Number(item.value).toFixed(2);
+
+        row.append(time, value);
+
+        historyList.appendChild(row);
+
+    });
+
+}
+
+
+{% if prediction is not none %}
+
+const newPrediction = {
+    value: {{ prediction|tojson }},
+    time: new Date().toLocaleString()
+};
+
+let currentHistory = getHistory();
+
+const alreadySaved =
+    sessionStorage.getItem("last-prediction") ===
+    String(newPrediction.value);
+
+if (!alreadySaved) {
+
+    currentHistory.unshift(newPrediction);
+
+    localStorage.setItem(
+        HISTORY_KEY,
+        JSON.stringify(currentHistory.slice(0, 20))
+    );
+
+    sessionStorage.setItem(
+        "last-prediction",
+        String(newPrediction.value)
+    );
+
+}
+
+{% endif %}
+
+
+document.getElementById("clearHistory").addEventListener(
+    "click",
+    () => {
+
+        localStorage.removeItem(HISTORY_KEY);
+
+        sessionStorage.removeItem("last-prediction");
+
+        renderHistory();
+
+    }
+);
+
+renderHistory();
 
 </script>
 
@@ -842,7 +1181,7 @@ document.getElementById("clearHistory").addEventListener("click", () => {
 
 
 # --------------------------------------------------
-# FLASK ROUTES
+# HOME ROUTE
 # --------------------------------------------------
 
 @app.route("/", methods=["GET", "POST"])
@@ -851,7 +1190,7 @@ def home():
     prediction = None
     error = None
 
-    values = [""] * len(FEATURES)
+    values = {}
 
     if request.method == "POST":
 
@@ -859,74 +1198,117 @@ def home():
 
             if model is None:
                 raise RuntimeError(
-                    "Model could not be loaded. Please check ANN_Reg.pkl."
+                    "ANN model is not loaded. "
+                    "Check ANN_Reg.pkl."
                 )
 
-            # Read the 9 input values
             input_values = []
 
-            for i in range(1, 10):
+            # Numerical features
+            for feature in NUMERIC_FEATURES:
 
-                field_value = request.form.get(
-                    f"feature{i}", ""
+                raw_value = request.form.get(
+                    feature, ""
                 ).strip()
 
-                values[i - 1] = field_value
+                values[feature] = raw_value
 
-                if not field_value:
+                if not raw_value:
                     raise ValueError(
-                        f"Please enter {FEATURES[i - 1]}."
+                        f"Please enter {feature}."
                     )
 
-                number = float(field_value)
+                number = float(raw_value)
 
                 if not np.isfinite(number):
                     raise ValueError(
-                        f"{FEATURES[i - 1]} must be a finite number."
+                        f"{feature} must be a valid finite number."
+                    )
+
+                if number < 0:
+                    raise ValueError(
+                        f"{feature} cannot be negative."
                     )
 
                 input_values.append(number)
 
-            # ANN expects 9 input features
-            input_array = np.array(
+
+            # Categorical features
+            for feature, mapping in CATEGORICAL_OPTIONS.items():
+
+                category = request.form.get(
+                    feature, ""
+                ).strip()
+
+                values[feature] = category
+
+                if category not in mapping:
+                    raise ValueError(
+                        f"Please select a valid {feature}."
+                    )
+
+                input_values.append(
+                    mapping[category]
+                )
+
+
+            # Preserve exact training feature order.
+            input_array = np.asarray(
                 [input_values],
                 dtype=np.float32
             )
 
-            # Generate prediction
+            if input_array.shape != (1, 9):
+                raise ValueError(
+                    "Invalid input shape. Expected 9 features."
+                )
+
+
+            # ANN PREDICTION
             result = model.predict(
                 input_array,
                 verbose=0
             )
 
-            prediction = float(np.asarray(result).reshape(-1)[0])
+            prediction = float(
+                np.asarray(result).reshape(-1)[0]
+            )
 
             if not np.isfinite(prediction):
                 raise ValueError(
-                    "The model returned an invalid prediction."
+                    "The model generated an invalid result."
                 )
 
-            logger.info("Prediction generated: %s", prediction)
+            logger.info(
+                "Credit balance prediction: %s",
+                prediction
+            )
 
-        except ValueError as error_message:
 
-            error = str(error_message)
+        except ValueError as exc:
+
+            error = str(exc)
 
         except Exception:
 
-            logger.exception("Prediction error")
+            logger.exception(
+                "ANN prediction failed."
+            )
 
             error = (
                 "Unable to generate prediction. "
-                "Please check the model and input configuration."
+                "Please verify the model and try again."
             )
+
 
     return render_template_string(
         HTML,
-        features=FEATURES,
-        values=values,
         prediction=prediction,
-        error=error
+        error=error,
+        values=values,
+        numeric_features=NUMERIC_FEATURES,
+        categorical_options=CATEGORICAL_OPTIONS,
+        sample_data=SAMPLE_DATA
     )
 
 
@@ -934,19 +1316,28 @@ def home():
 # HEALTH CHECK
 # --------------------------------------------------
 
-@app.route("/health")
+@app.route("/health", methods=["GET"])
 def health():
 
-    return {
-        "status": "healthy" if model is not None else "model_error",
+    return jsonify({
+
+        "status": (
+            "healthy" if model is not None else "model_error"
+        ),
+
         "model_loaded": model is not None,
+
         "model_type": "ANN Regression",
-        "input_features": len(FEATURES)
-    }, 200 if model is not None else 503
+
+        "input_features": FEATURES,
+
+        "target": "Balance"
+
+    }), 200 if model is not None else 503
 
 
 # --------------------------------------------------
-# RUN APPLICATION
+# RUN FLASK APPLICATION
 # --------------------------------------------------
 
 if __name__ == "__main__":
